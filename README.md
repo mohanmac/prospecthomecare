@@ -1,111 +1,116 @@
-# Home Care Operations Dashboard
+# CareFlow: Home Care Operations Dashboard
 
-A React frontend and Python standard-library backend for the 16-step AskEva home-care lifecycle.
+A React frontend and FastAPI backend for the 16-step AskEva home-care lifecycle.
 
-## Run
+## Run locally
 
-Use Python 3:
+Requires Python 3.12 or newer (CI and Docker use 3.12).
 
-```powershell
-python server.py
+```bash
+python3 -m venv .venv
 ```
 
-Open `http://localhost:8000`.
-
-The frontend uses React 18 from CDN. The Python server serves the application and provides `GET /api/status`.
-
-## Twilio WhatsApp
-
-The dashboard is a FastAPI application. Install dependencies and copy `env.example` to `.env`, then fill in new rotated Twilio credentials:
-
-```powershell
-python -m pip install -r requirements.txt
-Copy-Item env.example .env
-uvicorn server:app --host 0.0.0.0 --port 8000 --reload
+```bash
+source .venv/bin/activate
 ```
 
-Do not commit `.env` or paste credentials into chat.
+```bash
+pip install -r requirements.txt
+```
 
-Twilio is an optional alternative provider module, not the default route for an AskEva-managed live number.
-Enable it only for a separate, explicitly approved number/provider architecture. Do not route the same
-AskEva number through Twilio unless AskEva and the provider confirm supported ownership and routing.
+```bash
+cp env.example .env
+```
 
-Twilio routes:
+```bash
+uvicorn server:app --reload
+```
 
+Set `DASHBOARD_PASSWORD` in `.env` first, then open http://localhost:8000 and sign in (user `admin`).
+Providers without credentials report "not configured". On Windows, activate with `.venv\\Scripts\\Activate.ps1` and use `Copy-Item`.
+
+## Run with Docker
+
+```bash
+docker compose up --build
+```
+
+This also starts PostgreSQL, which the running app does not use yet: `server.py` stores data in
+`careflow.db` (SQLite). Inside Docker that file is lost when the container is recreated.
+
+## Checks
+
+The same three checks run in CI:
+
+```bash
+pytest
+```
+
+```bash
+ruff check .
+```
+
+```bash
+mypy app
+```
+
+## Layout
+
+- `server.py`: the running backend (API and frontend files)
+- `index.html`, `app.js`, `styles.css`: the frontend (React 18 and Babel from CDN, no build step)
+- `app/`: scaffold for the future architecture, not yet used by `server.py`
+- `docs/`: [architecture](docs/architecture.md) and
+  [open AskEva questions](docs/askeva_open_questions.md)
+
+## Security
+
+- Every route needs the dashboard login, except the AskEva webhook, which needs the
+  `X-Webhook-Token` header to equal `ASKEVA_WEBHOOK_SECRET`.
+- The login is one shared password over HTTP Basic: use it only over HTTPS outside your machine.
+- Twilio's webhooks are behind the login too (put the credentials in the webhook URL); Twilio's
+  signature is not verified.
+- `DAILY_SEND_CAP` and `KILL_SWITCH` are not enforced yet.
+
+## AskEva integration
+
+Connect AskEva only through its documented API, outgoing webhook or approved automation/export.
+Do not use the AskEva login password in this application or automate the AskEva browser session.
+
+Set `ASKEVA_API_TOKEN` (and optionally `ASKEVA_SEND_URL`) in `.env` to send templates. The token
+is passed to AskEva as the `token` query parameter.
+
+- `GET /api/askeva/status`
+- `POST /api/askeva/send-template`
+- `POST /api/askeva/webhook`
+- `GET /api/askeva/messages`
+- `GET /api/askeva/leads`
+
+### Receiving messages
+
+In AskEva, open the **Webhook Message Configurations** tab and set:
+
+- Webhook URL: `https://<public-host>/api/askeva/webhook`
+- Header Key: `X-Webhook-Token`
+- Header Value: the same value as `ASKEVA_WEBHOOK_SECRET`
+
+The WhatsApp Inbox shows received messages and templates sent from this app, refreshing every
+five seconds. Messages sent from AskEva itself, delivery/read status and older history are not
+shown. Template sending is confirmed to work; the message format follows AskEva's sample data.
+Contact/lead read APIs are unverified.
+
+## Twilio WhatsApp (optional)
+
+An alternative provider, not the route for an AskEva-managed live number. Do not route the same
+number through both unless AskEva and the provider confirm it is supported.
+
+Set `TWILIO_ACCOUNT_SID`, `TWILIO_API_KEY_SID`, `TWILIO_API_KEY_SECRET` and
+`TWILIO_WHATSAPP_FROM` in `.env`. Point the sender's inbound webhook at
+`https://<public-host>/api/whatsapp/webhook`.
+
+- `GET /api/whatsapp/status`
+- `GET /api/whatsapp/messages`
 - `POST /api/whatsapp/send`
 - `POST /api/whatsapp/webhook`
 - `POST /api/whatsapp/status`
-- `GET /api/whatsapp/messages`
-- `GET /api/whatsapp/twilio/status`
 
-## AskEva official integration
-
-AskEva should be connected only through its documented API, outgoing webhook or approved automation/export.
-Do not use the AskEva login password in this application or automate the AskEva browser session.
-
-The supplied AskEva API documentation confirms template send support:
-
-- `POST https://backend.askeva.io/v1/message/send-message?token=<TOKEN>`
-- `Content-Type: application/json`
-- token is passed as the `token` query parameter
-- recipient, template name, language and components are supplied in the JSON body
-
-Configure `ASKEVA_API_TOKEN` and optionally `ASKEVA_SEND_URL` in `.env`. The send route is:
-
-- `POST /api/askeva/send-template`
-
-The provided documentation does not establish CRM/lead/contact read endpoints or an inbound/status webhook contract.
-Those remain unverified.
-
-Configure an AskEva-provided API base/export URLs, API key and webhook secret in `.env`. The generic webhook is:
-
-- `POST /api/askeva/webhook`
-
-CareFlow stores provider events and best-effort normalized messages/contacts locally. The payload adapter must be updated
-for AskEva's actual documented field names and signed webhook format before production use.
-
-## WhatsApp channel
-
-The admin navigation includes a **WhatsApp Channel** page with a QR-linking option. It is an integration shell:
-
-- `GET /api/whatsapp/channel-status` reports whether an official connector is configured.
-- `POST /api/whatsapp/link-session` is reserved for AskEva's official QR/session API.
-
-The server intentionally returns “not configured” until AskEva's official connector endpoint and credentials are integrated server-side. Do not use unofficial WhatsApp Web session scraping or put WhatsApp OTPs, session exports, or access credentials in the browser.
-
-## Meta WhatsApp Cloud API
-
-Set these environment variables before starting the server:
-
-```powershell
-$env:META_WHATSAPP_ACCESS_TOKEN="<Meta access token>"
-$env:META_WHATSAPP_PHONE_NUMBER_ID="<WhatsApp phone number ID>"
-$env:META_WHATSAPP_VERIFY_TOKEN="<your webhook verify token>"
-$env:META_WHATSAPP_APP_SECRET="<Meta app secret>"
-python server.py
-```
-
-Configure Meta's webhook callback to `https://<public-server>/api/whatsapp/webhook`, subscribe to messages, and use the same verify token for Meta and `META_WHATSAPP_VERIFY_TOKEN`.
-
-The server provides:
-
-- `GET /api/whatsapp/channel-status`
-- `GET /api/whatsapp/messages`
-- `GET|POST /api/whatsapp/webhook`
-- `POST /api/whatsapp/send`
-
-Meta Cloud API does not support QR-linking a regular personal WhatsApp account. The number must be eligible for WhatsApp Business Platform and registered through Meta or an approved provider.
-
-## Twilio WhatsApp
-
-Set these environment variables before starting the server:
-
-```powershell
-$env:TWILIO_ACCOUNT_SID="<Account SID>"
-$env:TWILIO_AUTH_TOKEN="<Auth Token>"
-$env:TWILIO_WHATSAPP_FROM="whatsapp:+<Twilio WhatsApp sender>"
-$env:TWILIO_PUBLIC_WEBHOOK_URL="https://<public-host>/api/whatsapp/twilio/webhook"
-python server.py
-```
-
-In Twilio, configure the WhatsApp sender's inbound message webhook to `TWILIO_PUBLIC_WEBHOOK_URL`. Use the WhatsApp Channel page for Twilio status and a test send. A Twilio sandbox sender requires joining instructions and opt-in; production senders require Twilio WhatsApp approval and an approved sender.
+Never commit `.env`.

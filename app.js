@@ -306,11 +306,17 @@ function DataView({ view }) {
   React.useEffect(() => {
     if (view !== "WhatsApp Inbox") return;
     let active = true;
-    fetch("/api/whatsapp/messages")
-      .then(response => response.json())
-      .then(payload => { if (active) setLiveMessages(payload.messages || []); })
-      .catch(() => { if (active) setLiveMessages([]); });
-    return () => { active = false; };
+    const read = url => fetch(url)
+      .then(response => response.ok ? response.json() : Promise.reject(new Error(url)))
+      .then(payload => payload.messages || []);
+    const load = () => Promise.all([read("/api/askeva/messages"), read("/api/whatsapp/messages")])
+      .then(lists => {
+        if (active) setLiveMessages(lists.flat().sort((a, b) => b.received_at.localeCompare(a.received_at)));
+      })
+      .catch(() => {});
+    load();
+    const timer = setInterval(load, 5000);
+    return () => { active = false; clearInterval(timer); };
   }, [view]);
 
   const rows = view === "WhatsApp Inbox"
@@ -319,7 +325,7 @@ function DataView({ view }) {
         message.text || `[${message.message_type || "message"}]`,
         message.direction,
         message.status,
-        message.received_at || message.timestamp || ""
+        new Date(message.received_at.replace(" ", "T") + "Z").toLocaleString()
       ])
     : data.rows;
   const columns = view === "WhatsApp Inbox"
