@@ -1,18 +1,22 @@
+import base64
+import binascii
+import hashlib
+import hmac
+import json
 import os
 import sqlite3
-import json
-import hmac
-import hashlib
-from urllib.parse import urljoin
-from urllib.request import Request, urlopen
-from urllib.error import HTTPError, URLError
-from typing import Any
+import uuid
+from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
+from urllib.error import HTTPError, URLError
+from urllib.parse import urlencode
+from urllib.request import Request as UrlRequest
+from urllib.request import urlopen
 
 from dotenv import load_dotenv
 from fastapi import FastAPI, Form, HTTPException, Request
-from fastapi.responses import FileResponse, Response
-from fastapi.staticfiles import StaticFiles
+from fastapi.responses import FileResponse, JSONResponse, Response
 from pydantic import BaseModel
 
 load_dotenv()
@@ -41,7 +45,36 @@ ASKEVA_CONVERSATIONS_URL = os.getenv("ASKEVA_CONVERSATIONS_URL", "")
 ASKEVA_MESSAGES_URL = os.getenv("ASKEVA_MESSAGES_URL", "")
 ASKEVA_LEADS_URL = os.getenv("ASKEVA_LEADS_URL", "")
 
+DASHBOARD_USERNAME = os.getenv("DASHBOARD_USERNAME", "") or "admin"
+DASHBOARD_PASSWORD = os.getenv("DASHBOARD_PASSWORD", "")
+ASKEVA_WEBHOOK_PATH = "/api/askeva/webhook"
+
 app = FastAPI(title="CareFlow")
+
+
+def valid_login(header: str) -> bool:
+    scheme, _, encoded = header.partition(" ")
+    if scheme.lower() != "basic":
+        return False
+    try:
+        supplied = base64.b64decode(encoded, validate=True)
+    except (binascii.Error, ValueError):
+        return False
+    return hmac.compare_digest(supplied, f"{DASHBOARD_USERNAME}:{DASHBOARD_PASSWORD}".encode())
+
+
+@app.middleware("http")
+async def require_login(request: Request, call_next):
+    if request.method == "POST" and request.url.path == ASKEVA_WEBHOOK_PATH:
+        return await call_next(request)
+    if not DASHBOARD_PASSWORD:
+        return JSONResponse(
+            {"detail": "Set DASHBOARD_PASSWORD in .env, then restart the server."},
+            status_code=503,
+        )
+    if not valid_login(request.headers.get("Authorization", "")):
+        return Response(status_code=401, headers={"WWW-Authenticate": 'Basic realm="CareFlow"'})
+    return await call_next(request)
 
 
 class SendRequest(BaseModel):
@@ -152,8 +185,12 @@ def init_db():
             "SELECT 1 FROM sqlite_master WHERE type='table' AND name='whatsapp_messages_legacy'"
         ).fetchone()
         if legacy_exists:
-            current_columns = {row[1] for row in connection.execute("PRAGMA table_info(whatsapp_messages_legacy)")}
-            if {"id", "direction", "phone", "name", "text", "status", "received_at"} <= current_columns:
+            current_columns = {
+                row[1]
+                for row in connection.execute("PRAGMA table_info(whatsapp_messages_legacy)")
+            }
+            required = {"id", "direction", "phone", "name", "text", "status", "received_at"}
+            if required <= current_columns:
                 connection.execute(
                     """
                     INSERT OR IGNORE INTO whatsapp_messages
@@ -173,7 +210,9 @@ def configured():
 
 def twilio_client():
     if not configured():
-        raise HTTPException(status_code=503, detail="Twilio WhatsApp credentials are not configured")
+        raise HTTPException(
+            status_code=503, detail="Twilio WhatsApp credentials are not configured"
+        )
     try:
         from twilio.rest import Client
 
@@ -194,24 +233,6 @@ def save_message(sid, direction, phone="", name="", body="", status="received", 
         )
 
 
-def nested_items(value: Any):
-    if isinstance(value, dict):
-        for key, item in value.items():
-            yield str(key), item
-            yield from nested_items(item)
-    elif isinstance(value, list):
-        for item in value:
-            yield from nested_items(item)
-
-
-def find_value(payload: Any, names):
-    wanted = {name.lower() for name in names}
-    for key, value in nested_items(payload):
-        if key.lower() in wanted and not isinstance(value, (dict, list)):
-            return str(value)
-    return ""
-
-
 def askeva_configured():
     return bool(
         ASKEVA_API_BASE_URL
@@ -222,83 +243,92 @@ def askeva_configured():
     )
 
 
-def verify_askeva_signature(raw_body: bytes, headers) -> bool:
-    if not ASKEVA_WEBHOOK_SECRET:
-        return True
-    signature = (
-        headers.get("X-Askeva-Signature")
-        or headers.get("X-Webhook-Signature")
-        or headers.get("X-Hub-Signature-256")
-        or ""
-    )
-    if signature.lower().startswith("sha256="):
-        signature = signature.split("=", 1)[1]
-    expected = hmac.new(
-        ASKEVA_WEBHOOK_SECRET.encode("utf-8"), raw_body, hashlib.sha256
-    ).hexdigest()
-    return hmac.compare_digest(expected, signature)
+def message_text(message: dict[str, Any]) -> str:
+    kind = message.get("type", "text")
+    content = message.get(kind) or {}
+    if kind == "interactive":
+        content = content.get("button_reply") or content.get("list_reply") or {}
+    if not isinstance(content, dict):
+        return ""
+    keys = ("body", "text", "title", "caption")
+    return next((str(content[key]) for key in keys if content.get(key)), "")
+
+
+def utc_time(timestamp: Any) -> str | None:
+    try:
+        return datetime.fromtimestamp(int(timestamp), UTC).strftime("%Y-%m-%d %H:%M:%S")
+    except (TypeError, ValueError, OverflowError, OSError):
+        return None
+
+
+def incoming_messages(payload: Any):
+    for entry in payload.get("entry") or []:
+        for change in entry.get("changes") or []:
+            value = change.get("value") or {}
+            names = {
+                contact.get("wa_id"): (contact.get("profile") or {}).get("name", "")
+                for contact in value.get("contacts") or []
+            }
+            for message in value.get("messages") or []:
+                yield message, names.get(message.get("from"), "")
 
 
 def store_askeva_event(payload: Any, raw_body: bytes):
-    event_id = find_value(payload, ["event_id", "eventId", "id", "message_id", "messageId"])
-    event_type = find_value(payload, ["event_type", "eventType", "type"])
     raw_text = raw_body.decode("utf-8", errors="replace")
     with sqlite3.connect(DB_PATH) as connection:
         connection.execute(
             """
-            INSERT OR IGNORE INTO askeva_events
-            (provider_event_id, event_type, payload)
+            INSERT OR IGNORE INTO askeva_events (provider_event_id, event_type, payload)
             VALUES (?, ?, ?)
             """,
-            (event_id or None, event_type, raw_text),
+            (hashlib.sha256(raw_body).hexdigest(), str(payload.get("object", "")), raw_text),
         )
-
-        phone = find_value(payload, ["phone", "wa_id", "waId", "from", "mobile", "phone_number"])
-        name = find_value(payload, ["name", "profile_name", "customer_name", "contact_name"])
-        provider_id = find_value(payload, ["contact_id", "contactId", "conversation_id", "conversationId", "lead_id", "leadId"])
-        body = find_value(payload, ["body", "text", "message", "content"])
-        direction = find_value(payload, ["direction", "from_type", "sender_type"]).lower()
-        status = find_value(payload, ["status", "delivery_status"])
-        timestamp = find_value(payload, ["timestamp", "created_at", "updated_at", "time"])
-
-        if provider_id and (body or phone or name):
-            conversation_id = find_value(payload, ["conversation_id", "conversationId"])
-            message_id = find_value(payload, ["message_id", "messageId"]) or event_id
-            if message_id and body:
-                connection.execute(
-                    """
-                    INSERT OR REPLACE INTO askeva_messages
-                    (provider_id, conversation_provider_id, contact_provider_id, direction,
-                     message_type, body, status, provider_timestamp, raw_json)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-                    """,
-                    (
-                        message_id,
-                        conversation_id,
-                        provider_id,
-                        direction,
-                        find_value(payload, ["message_type", "type"]) or "text",
-                        body,
-                        status,
-                        timestamp,
-                        raw_text,
-                    ),
-                )
-
-        if phone or name or provider_id:
-            contact_id = provider_id or f"phone:{phone}"
+        for message, name in incoming_messages(payload):
+            message_id, phone = message.get("id"), message.get("from")
+            if not message_id or not phone:
+                continue
             connection.execute(
                 """
-                INSERT INTO askeva_contacts (provider_id, phone, name, raw_json)
-                VALUES (?, ?, ?, ?)
+                INSERT OR IGNORE INTO askeva_messages
+                (provider_id, contact_provider_id, direction, message_type, body, status,
+                 provider_timestamp, raw_json)
+                VALUES (?, ?, 'inbound', ?, ?, 'received', ?, ?)
+                """,
+                (
+                    message_id,
+                    phone,
+                    message.get("type", "text"),
+                    message_text(message),
+                    utc_time(message.get("timestamp")),
+                    raw_text,
+                ),
+            )
+            connection.execute(
+                """
+                INSERT INTO askeva_contacts (provider_id, phone, name)
+                VALUES (?, ?, ?)
                 ON CONFLICT(provider_id) DO UPDATE SET
-                    phone=excluded.phone,
-                    name=excluded.name,
-                    raw_json=excluded.raw_json,
+                    name=COALESCE(NULLIF(excluded.name, ''), name),
                     updated_at=CURRENT_TIMESTAMP
                 """,
-                (contact_id, phone, name, raw_text),
+                (phone, phone, name),
             )
+
+
+def save_sent_template(recipient: str, template_name: str, response: Any):
+    try:
+        message_id = str(response["messages"][0]["id"])
+    except (KeyError, IndexError, TypeError):
+        message_id = f"local-{uuid.uuid4()}"
+    with sqlite3.connect(DB_PATH) as connection:
+        connection.execute(
+            """
+            INSERT OR IGNORE INTO askeva_messages
+            (provider_id, contact_provider_id, direction, message_type, body, status)
+            VALUES (?, ?, 'outbound', 'template', ?, 'sent to AskEva')
+            """,
+            (message_id, recipient, f"Template: {template_name}"),
+        )
 
 
 @app.get("/")
@@ -343,7 +373,9 @@ def send_askeva_template(req: AskEvaTemplateSendRequest):
 
     recipient = req.to.strip().replace("+", "").replace(" ", "")
     if not recipient.isdigit():
-        raise HTTPException(status_code=400, detail="Recipient must contain digits and country code")
+        raise HTTPException(
+            status_code=400, detail="Recipient must contain digits and country code"
+        )
 
     payload: dict[str, Any] = {
         "to": recipient,
@@ -359,15 +391,15 @@ def send_askeva_template(req: AskEvaTemplateSendRequest):
     if req.components:
         payload["template"]["components"] = req.components
 
-    from urllib.parse import urlencode
-
     url = f"{ASKEVA_SEND_URL}?{urlencode({'token': ASKEVA_API_TOKEN})}"
-    request = Request(url, data=json.dumps(payload).encode("utf-8"), method="POST")
+    request = UrlRequest(url, data=json.dumps(payload).encode("utf-8"), method="POST")
     request.add_header("Content-Type", "application/json")
     try:
         with urlopen(request, timeout=30) as response:
             body = response.read().decode("utf-8")
-            return json.loads(body) if body else {"status": "sent"}
+            result = json.loads(body) if body else {"status": "sent"}
+        save_sent_template(recipient, req.template_name, result)
+        return result
     except HTTPError as exc:
         error_body = exc.read().decode("utf-8", errors="replace")
         raise HTTPException(
@@ -381,12 +413,19 @@ def send_askeva_template(req: AskEvaTemplateSendRequest):
 @app.post("/api/askeva/webhook")
 async def askeva_webhook(request: Request):
     raw_body = await request.body()
-    if not verify_askeva_signature(raw_body, request.headers):
-        raise HTTPException(status_code=401, detail="Invalid AskEva webhook signature")
+    if not ASKEVA_WEBHOOK_SECRET:
+        raise HTTPException(status_code=503, detail="ASKEVA_WEBHOOK_SECRET is not configured")
+    token = request.headers.get("X-Webhook-Token", "")
+    if not hmac.compare_digest(token.encode(), ASKEVA_WEBHOOK_SECRET.encode()):
+        raise HTTPException(status_code=401, detail="Invalid webhook token")
     try:
         payload = json.loads(raw_body.decode("utf-8"))
     except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-        raise HTTPException(status_code=400, detail="AskEva webhook must contain valid JSON") from exc
+        raise HTTPException(
+            status_code=400, detail="AskEva webhook must contain valid JSON"
+        ) from exc
+    if not isinstance(payload, dict):
+        raise HTTPException(status_code=400, detail="AskEva webhook must be a JSON object")
     store_askeva_event(payload, raw_body)
     return {"received": True}
 
@@ -397,10 +436,12 @@ def askeva_messages():
         connection.row_factory = sqlite3.Row
         rows = connection.execute(
             """
-            SELECT provider_id, conversation_provider_id, contact_provider_id, direction,
-                   message_type, body, status, provider_timestamp, received_at
-            FROM askeva_messages
-            ORDER BY COALESCE(provider_timestamp, received_at) DESC
+            SELECT m.provider_id, m.contact_provider_id AS phone, c.name, m.direction,
+                   m.message_type, m.body AS text, m.status,
+                   COALESCE(m.provider_timestamp, m.received_at) AS received_at
+            FROM askeva_messages m
+            LEFT JOIN askeva_contacts c ON c.provider_id = m.contact_provider_id
+            ORDER BY COALESCE(m.provider_timestamp, m.received_at) DESC
             LIMIT 500
             """
         ).fetchall()
@@ -480,7 +521,13 @@ def send_message(req: SendRequest):
         if isinstance(exc, HTTPException):
             raise
         raise HTTPException(status_code=502, detail=f"Twilio send failed: {exc}") from exc
-    save_message(message.sid, "outbound", recipient.replace("whatsapp:", ""), body=req.body, status=message.status)
+    save_message(
+        message.sid,
+        "outbound",
+        recipient.replace("whatsapp:", ""),
+        body=req.body,
+        status=message.status,
+    )
     return {"sid": message.sid, "status": message.status}
 
 
@@ -514,4 +561,11 @@ async def delivery_status(
     return Response(status_code=204)
 
 
-app.mount("/", StaticFiles(directory=str(ROOT), html=True), name="static")
+@app.get("/app.js")
+def app_js():
+    return FileResponse(ROOT / "app.js")
+
+
+@app.get("/styles.css")
+def styles_css():
+    return FileResponse(ROOT / "styles.css")

@@ -2,7 +2,10 @@ services:
   app:
     build: .
     ports:
-      - "8000:8000"
+      - "127.0.0.1:8000:8000"
+    env_file:
+      - path: .env
+        required: false
     environment:
       DATABASE_URL: postgresql+psycopg://careflow:careflow@postgres:5432/careflow
       ASKEVA_API_ENABLED: "${ASKEVA_API_ENABLED:-false}"
@@ -21,7 +24,7 @@ services:
       POSTGRES_USER: careflow
       POSTGRES_PASSWORD: careflow
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     volumes:
       - careflow_postgres:/var/lib/postgresql/data
     healthcheck:

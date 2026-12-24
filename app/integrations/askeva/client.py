@@ -122,7 +122,8 @@ class HttpAskEvaClient(AskEvaClient):
             timeout=self.timeout_seconds,
         )
         response.raise_for_status()
-        return response.json()
+        data: dict[str, Any] = response.json()
+        return data
 
     def send_template(
         self, recipient: str, template_name: str, variables: dict[str, str]
@@ -156,7 +157,8 @@ class HttpAskEvaClient(AskEvaClient):
             timeout=self.timeout_seconds,
         )
         response.raise_for_status()
-        return response.json()
+        data: dict[str, Any] = response.json()
+        return data
 
     def list_leads(self, cursor: str | None = None) -> dict[str, Any]:
         if not self.leads_endpoint:
@@ -173,7 +175,8 @@ class HttpAskEvaClient(AskEvaClient):
             timeout=self.timeout_seconds,
         )
         response.raise_for_status()
-        return response.json()
+        data: dict[str, Any] = response.json()
+        return data
 
     def update_tags(self, contact_ref: str, tags: list[str]) -> dict[str, Any]:
         if not self.tags_endpoint:
@@ -186,8 +189,8 @@ class HttpAskEvaClient(AskEvaClient):
     def verify_webhook(self, payload: bytes, headers: dict[str, str]) -> bool:
         if not self.webhook_secret:
             return True
-        import hmac
         import hashlib
+        import hmac
 
         signature = next(
             (
