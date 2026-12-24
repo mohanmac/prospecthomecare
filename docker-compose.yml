@@ -1,0 +1,34 @@
+services:
+  app:
+    build: .
+    ports:
+      - "8000:8000"
+    environment:
+      DATABASE_URL: postgresql+psycopg://careflow:careflow@postgres:5432/careflow
+      ASKEVA_API_ENABLED: "${ASKEVA_API_ENABLED:-false}"
+      ASKEVA_WEBHOOK_ENABLED: "${ASKEVA_WEBHOOK_ENABLED:-false}"
+      ASKEVA_API_BASE_URL: "${ASKEVA_API_BASE_URL:-}"
+      ASKEVA_API_KEY: "${ASKEVA_API_KEY:-}"
+      ASKEVA_WEBHOOK_SECRET: "${ASKEVA_WEBHOOK_SECRET:-}"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: careflow
+      POSTGRES_USER: careflow
+      POSTGRES_PASSWORD: careflow
+    ports:
+      - "5432:5432"
+    volumes:
+      - careflow_postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U careflow -d careflow"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  careflow_postgres:
