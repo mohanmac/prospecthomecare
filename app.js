@@ -1,366 +1,178 @@
-const stages = [
-  ["YouTube Ad", "Click-to-WhatsApp CTA to the AskEva nurse number", "#db5862"],
-  ["AskEva DIY Bot Intake", "Capture name, phone, city and nursing skills", "#18a058"],
-  ["Inbound Webhook", "Real-time AskEva event trigger", "#059669"],
-  ["Attribute Mapping", "Normalize contact data and apply role, area and skill tags", "#315efb"],
-  ["Contact DB + Sheet", "Mirror contact records to AskEva and Google Sheets", "#d8a21a"],
-  ["Shared Team Inbox", "Lead stages, owner assignment and conversation context", "#0284c7"],
-  ["Broadcast & Drip", "Template follow-ups and no-reply reminders", "#10b981"],
-  ["WA Form + Media", "Certificate uploads and media URL capture", "#15803d"],
-  ["Tag Checklist", "Consent, availability, geography and background status", "#0d9488"],
-  ["Customer Bot Intake", "Care type, hours and priority from family leads", "#22c55e"],
-  ["Webhook to Match API", "Rank candidates and write top matches as tags", "#7c3aed"],
-  ["Live Agent Handoff", "Recruiter screening, references and AI notes", "#d97706"],
-  ["Template Confirmation", "Lock assigned case and notify nurse and family", "#16a34a"],
-  ["Shift Sheet + Alerts", "Roster shifts and fallback alerts", "#059669"],
-  ["Check-in & Escalation", "Daily check-ins, CSAT and incident routing", "#db5862"],
-  ["KB + Sidecar APIs", "SOP knowledge and optional ambulance, lab, Rx and doctor services", "#9333ea"]
+const navItems = [
+  ["Today", "grid"], ["Inbox", "chat"], ["Enquiries", "pipeline"], ["Cases", "cases"],
+  ["Nurses", "nurses"], ["Schedule", "calendar"], ["Payments", "payments"],
+  ["Issues", "issues"], ["Campaigns", "campaign"], ["Insights", "insights"],
+  ["Agent", "agent"], ["Settings", "settings"]
 ];
 
-const navItems = ["Overview", "Nurses", "Cases", "WhatsApp Inbox", "Schedules", "Reports", "WhatsApp"];
-
-const viewData = {
-  Nurses: {
-    title: "Nurse directory",
-    description: "Review nurse availability, verification status and assigned cases.",
-    columns: ["Nurse", "Skills", "Area", "Availability", "Status"],
-    rows: [
-      ["Priya Menon", "ICU, post-op", "South", "Full-time", "Verified"],
-      ["Anita Sharma", "Elder care", "Central", "Weekdays", "Verified"],
-      ["Farah Khan", "Pediatrics", "West", "On call", "Review"],
-      ["Deepa Iyer", "Wound care", "East", "Part-time", "Verified"]
-    ]
-  },
-  Cases: {
-    title: "Care cases",
-    description: "Track open care requests from intake through assignment.",
-    columns: ["Case", "Patient", "Care needs", "Owner", "Status"],
-    rows: [
-      ["HC-1048", "R. Krishnan", "ICU nursing", "Priya M.", "Matching"],
-      ["HC-1049", "Meera Joshi", "Post-op care", "Support", "Intake"],
-      ["HC-1050", "Fatima Khan", "Elder care", "Operations", "Confirmed"],
-      ["HC-1051", "V. Rao", "Night nursing", "Priya M.", "Urgent"]
-    ]
-  },
-  "WhatsApp Inbox": {
-    title: "WhatsApp conversations",
-    description: "Monitor leads and conversations across the AskEva intake journey.",
-    columns: ["Contact", "Topic", "Owner", "Last update", "Status"],
-    rows: [
-      ["Anita Sharma", "Nurse registration", "Priya M.", "2 min ago", "Verified"],
-      ["R. Krishnan", "Care for father", "Support", "8 min ago", "Matching"],
-      ["Meera Joshi", "Post-op support", "Priya M.", "24 min ago", "Review"],
-      ["Fatima Khan", "Night shift", "Operations", "1 hr ago", "Confirmed"]
-    ]
-  },
-  Schedules: {
-    title: "Shift schedule",
-    description: "Review upcoming assignments and coverage across active cases.",
-    columns: ["Date", "Shift", "Case", "Nurse", "Coverage"],
-    rows: [
-      ["20 Dec", "08:00-20:00", "HC-1048", "Priya Menon", "Confirmed"],
-      ["20 Dec", "20:00-08:00", "HC-1050", "Deepa Iyer", "Confirmed"],
-      ["21 Dec", "08:00-20:00", "HC-1051", "Unassigned", "Urgent"],
-      ["21 Dec", "20:00-08:00", "HC-1049", "Farah Khan", "Pending"]
-    ]
-  },
-  Reports: {
-    title: "Operations reports",
-    description: "Use the latest operational metrics to monitor service performance.",
-    columns: ["Report", "Period", "Owner", "Updated", "Status"],
-    rows: [
-      ["Nurse fulfilment", "This week", "Operations", "Today", "Ready"],
-      ["Care case ageing", "This month", "Support", "Today", "Ready"],
-      ["WhatsApp conversion", "This week", "Growth", "Yesterday", "Ready"],
-      ["Incident summary", "This month", "Quality", "Yesterday", "Review"]
-    ]
-  }
+const iconMap = {
+  grid:"▦", chat:"◫", pipeline:"⇥", cases:"▤", nurses:"♙", calendar:"▣",
+  payments:"₹", issues:"!", campaign:"⌁", insights:"▥", agent:"✦", settings:"⚙"
 };
 
-function App() {
-  const [activeView, setActiveView] = React.useState("Overview");
+const enquiries = [
+  { stage:"New enquiry", count:18, names:["Mrs. Rao","Mr. Iyer","Unknown 98…"] },
+  { stage:"Needs assessment", count:7, names:["Mr. Kumar","Mrs. Devi"] },
+  { stage:"Quote sent", count:5, names:["Mrs. Rao","Mr. Shah"] },
+  { stage:"Active care", count:3, names:["Fatima Khan"] },
+  { stage:"Renewal due", count:2, names:["Mr. Rao"] },
+];
 
+function App() {
+  const [active, setActive] = React.useState("Today");
+  const [mobileOpen, setMobileOpen] = React.useState(false);
   return (
-    <div className="app">
-      <aside className="sidebar">
-        <div className="brand"><div className="brand-mark">+</div><span>CareFlow</span></div>
-        <nav className="nav" aria-label="Primary navigation">
-          {navItems.map(item => (
-            <button
-              key={item}
-              type="button"
-              onClick={() => setActiveView(item)}
-              className={"nav-item "+(activeView === item ? "active" : "")}
-              aria-current={activeView === item ? "page" : undefined}
-            >
-              {item}
+    <div className="app-shell">
+      <aside className={"sidebar " + (mobileOpen ? "open":"")}>
+        <div className="brand"><div className="brand-mark">+</div><div><strong>CareFlow</strong><span>Prospect Home Care</span></div></div>
+        <nav aria-label="Primary navigation">
+          {navItems.map(([label,key]) => (
+            <button key={label} className={"nav-item " + (active === label ? "active":"")} onClick={() => {setActive(label); setMobileOpen(false);}}>
+              <span className="nav-icon">{iconMap[key]}</span><span>{label}</span>
             </button>
           ))}
         </nav>
-        <div className="sidebar-foot"><div className="avatar">AM</div><span>Admin Manager</span></div>
+        <div className="sidebar-user"><div className="avatar">AM</div><div><strong>Admin Manager</strong><span>Coordinator</span></div></div>
       </aside>
+      {mobileOpen && <button className="backdrop" aria-label="Close menu" onClick={() => setMobileOpen(false)} />}
       <main className="main">
         <header className="topbar">
-          <h1>{activeView === "Overview" ? "Home Care Operations" : activeView}</h1>
-          <div className="top-actions"><span className="status">AskEva source of record</span><span>⌕</span><span>•••</span></div>
+          <button className="menu-button" onClick={() => setMobileOpen(true)}>☰</button>
+          <div><h1>{active}</h1><p>{active === "Today" ? "Monday, 27 December" : "Prospect Home Care Services"}</p></div>
+          <div className="top-actions"><button className="icon-button" aria-label="Search">⌕</button><button className="icon-button" aria-label="Notifications">♢</button><div className="top-avatar">AM</div></div>
         </header>
-        {activeView === "Overview" ? (
-          <Overview />
-        ) : activeView === "WhatsApp" ? (
-          <WhatsAppChannel />
-        ) : (
-          <DataView view={activeView} />
-        )}
+        {active === "Today" && <Today />}
+        {active === "Inbox" && <Inbox />}
+        {active === "Enquiries" && <EnquiryPipeline />}
+        {active === "Cases" && <SimplePage title="Cases" description="Complete patient, family, care plan and service history." />}
+        {active === "Nurses" && <SimplePage title="Nurses" description="Roster, skills, availability and performance." />}
+        {active === "Schedule" && <SimplePage title="Schedule" description="Visit calendar, matching and reminders." />}
+        {active === "Payments" && <SimplePage title="Payments" description="Invoices, payment links and overdue accounts." />}
+        {active === "Issues" && <SimplePage title="Issues" description="Complaints and tickets requiring coordinator attention." />}
+        {active === "Campaigns" && <SimplePage title="Campaigns" description="Audience planning and AskEva broadcast cost checks." />}
+        {active === "Insights" && <Insights />}
+        {active === "Agent" && <Agent />}
+        {active === "Settings" && <AskEvaSettings />}
       </main>
     </div>
   );
 }
 
-function WhatsAppChannel() {
-  const [askevaStatus, setAskevaStatus] = React.useState(null);
-  const [loading, setLoading] = React.useState(true);
-  const [error, setError] = React.useState("");
-  const [step, setStep] = React.useState(0);
-  const [method, setMethod] = React.useState("Official AskEva API");
-  const [accountName, setAccountName] = React.useState("");
-  const [tenantId, setTenantId] = React.useState("");
-  const [environment, setEnvironment] = React.useState("Production");
-  const [wabaId, setWabaId] = React.useState("");
-  const [phoneNumber, setPhoneNumber] = React.useState("");
-  const [apiBaseUrl, setApiBaseUrl] = React.useState("");
-  const [authMethod, setAuthMethod] = React.useState("Bearer token");
-  const [secretRef, setSecretRef] = React.useState("");
-  const [secretConfigured, setSecretConfigured] = React.useState(false);
-  const [verified, setVerified] = React.useState([]);
-  const steps = ["Method","Account","Channel","API / webhook","Verify","Finish"];
+function AccountHealth() {
+  return (
+    <section className="account-health">
+      <span><i className="live-dot"></i>AskEva <strong>Live</strong></span>
+      <span>Quality <strong className="green">GREEN</strong></span>
+      <span>Tier <strong>0</strong></span>
+      <span>Today <strong>0/250</strong></span>
+      <span>Wallet <strong className="warning">₹9 LOW</strong></span>
+    </section>
+  );
+}
 
-  const loadStatus = React.useCallback(async () => {
-    setLoading(true);
-    setError("");
-    try {
-      const response = await fetch("/api/askeva/status");
-      setAskevaStatus(await response.json());
-    } catch (requestError) {
-      setError("Could not load the AskEva integration status.");
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  React.useEffect(() => { loadStatus(); }, [loadStatus]);
-
+function Today() {
   return (
     <div className="content">
-      <section className="section-heading">
-        <div>
-          <h2>WhatsApp</h2>
-          <p>Configure AskEva without creating a second WhatsApp provider.</p>
-        </div>
-      </section>
-      <section className="wizard panel">
-        <div className="wizard-status">
-          <strong>AskEva setup wizard</strong>
-          <span className="channel-status">{loading ? "Checking" : askevaStatus ? askevaStatus.status.replaceAll("_"," ") : "Unknown"}</span>
-        </div>
-        <div className="wizard-progress">
-          {steps.map((label,index) => (
-            <button type="button" key={label} onClick={() => setStep(index)} className={"wizard-step "+(index === step ? "active ":"")+ (index < step ? "complete":"")}>
-              <span>{index + 1}</span>{label}
-            </button>
-          ))}
-        </div>
-        {error && <div className="channel-error" role="alert">{error}</div>}
-
-        {step === 0 && <div className="wizard-page">
-          <h3>Connection method</h3>
-          {["Official AskEva API","AskEva outgoing webhook","Approved automation/export"].map(option => (
-            <label className="wizard-radio" key={option}>
-              <input type="radio" checked={method === option} onChange={() => setMethod(option)} />
-              <span>{option}</span>
-            </label>
-          ))}
-          <div className="wizard-help"><strong>AskEva menu to check:</strong> left sidebar → <b>Settings</b> or <b>Integration</b>, then Developer/API, Webhooks, Automation or Export. This location is <b>not yet confirmed</b> as an account-visible external API menu. The visible <b>Integration</b> cards are provider integrations (for example Exotel) and are not proof of a general WhatsApp CRM API.</div>
-        </div>}
-
-        {step === 1 && <div className="wizard-page">
-          <h3>AskEva account</h3>
-          <div className="wizard-fields">
-            <label>Account/workspace name<input value={accountName} onChange={event => setAccountName(event.target.value)} /></label>
-            <label>Tenant/organization ID, if documented<input value={tenantId} onChange={event => setTenantId(event.target.value)} /></label>
-            <label>Environment<select value={environment} onChange={event => setEnvironment(event.target.value)}><option>Production</option><option>Sandbox</option></select></label>
-          </div>
-          <div className="wizard-help"><strong>AskEva menus/submenus:</strong><br/>• Account/workspace name and organization details: AskEva <b>Settings → Account/Profile/Organization</b>, if these items exist.<br/>• Plan/environment entitlement: AskEva <b>Subscription</b> (the provided screenshot confirms plan details, not API entitlement).<br/>• External API tenant/workspace ID: official AskEva <b>Developer/API activation</b> screen or AskEva support; not found in the public documentation/screens provided yet.</div>
-        </div>}
-
-        {step === 2 && <div className="wizard-page">
-          <h3>WhatsApp channel</h3>
-          <div className="wizard-fields">
-            <label>WABA/channel ID, if supplied by AskEva or Meta<input value={wabaId} onChange={event => setWabaId(event.target.value)} /></label>
-            <label>AskEva/WhatsApp display number<input value={phoneNumber} onChange={event => setPhoneNumber(event.target.value)} placeholder="+91..." /></label>
-          </div>
-          <div className="wizard-help"><strong>AskEva menus/submenus:</strong><br/>• Display number and live status: AskEva <b>Dashboard</b> header (the screenshot shows WABA 916381388636 and Status: Live).<br/>• WABA/phone/channel mapping: AskEva <b>Settings → WhatsApp Channel</b> or AskEva support, if these screens are available.<br/>• Meta WABA/phone-number ID: Meta WhatsApp Manager, only if your AskEva account owner has authorized access. Do not collect QR/session exports or passwords.</div>
-        </div>}
-
-        {step === 3 && <div className="wizard-page">
-          <h3>{method === "Official AskEva API" ? "API details" : "Webhook / automation details"}</h3>
-          {method === "Official AskEva API" ? <div className="wizard-fields">
-            <label>Official send API base URL<input value={apiBaseUrl} onChange={event => setApiBaseUrl(event.target.value)} placeholder="https://backend.askeva.io/v1/message/send-message" /></label>
-            <label>Authentication<select value={authMethod} onChange={event => setAuthMethod(event.target.value)}><option>Query parameter token</option><option>Bearer token</option><option>API key header</option><option>OAuth 2.0</option></select></label>
-            <label>Secret name/reference (not the secret)<input value={secretRef} onChange={event => setSecretRef(event.target.value)} placeholder="ASKEVA_API_TOKEN" /></label>
-            <label className="wizard-check"><input type="checkbox" checked={secretConfigured} onChange={event => setSecretConfigured(event.target.checked)} /> Secret is stored in the server secret manager/.env, not the browser.</label>
-          </div> : <div className="wizard-fields">
-            <label>CareFlow public HTTPS callback URL<input placeholder="https://careflow.example/api/askeva/webhook" /></label>
-            <label>AskEva verify/signature secret reference<input value={secretRef} onChange={event => setSecretRef(event.target.value)} placeholder="ASKEVA_WEBHOOK_SECRET" /></label>
-          </div>}
-          <div className="wizard-help"><strong>What the provided PDF confirms:</strong><br/>• Send endpoint: <b>POST https://backend.askeva.io/v1/message/send-message?token=…</b><br/>• Authentication: token as the <b>token</b> query parameter<br/>• Header: <b>Content-Type: application/json</b><br/>• Template names/variables: AskEva <b>Manage Template</b><br/>• CRM/contact/lead read APIs and inbound/status webhook contracts are <b>not documented in the provided PDF</b>. AskEva <b>Settings → API Settings → Webhook Message Configurations / Webhook Report Configurations</b> may be relevant, but exact payload/signature contracts must be confirmed.</div>
-        </div>}
-
-        {step === 4 && <div className="wizard-page">
-          <h3>Verification</h3>
-          {["AskEva contract confirmed","Authentication/tenant tested","Read contact/lead lookup tested","Conversation/message history tested","Webhook verification tested"].map(item => (
-            <label className="wizard-check" key={item}><input type="checkbox" checked={verified.includes(item)} onChange={event => setVerified(current => event.target.checked ? [...current,item] : current.filter(value => value !== item))} />{item}</label>
-          ))}
-          <div className="wizard-help"><strong>AskEva menus/submenus for test data:</strong> use <b>Chat → Live Chat/History</b> for a fictional conversation; <b>Contacts/Customers/Leads</b> for read/CRM fields; <b>Reports</b> for available exports/metrics; and AskEva official API/webhook test tools if enabled. Do not use real patient/health data for setup tests.</div>
-        </div>}
-
-        {step === 5 && <div className="wizard-page">
-          <h3>Setup summary</h3>
-          <dl className="wizard-summary"><dt>Method</dt><dd>{method}</dd><dt>Account</dt><dd>{accountName || "Not entered"}</dd><dt>Environment</dt><dd>{environment}</dd><dt>Channel number</dt><dd>{phoneNumber || "Not entered"}</dd><dt>Status</dt><dd>{askevaStatus ? askevaStatus.status : "Unknown"}</dd></dl>
-          {verified.length < 5 && <div className="wizard-warning">Draft: complete official verification before live use.</div>}
-        </div>}
-
-        <div className="wizard-actions">
-          <button type="button" className="secondary-button" onClick={() => setStep(value => Math.max(0,value-1))} disabled={step === 0}>Back</button>
-          {step < steps.length-1 ? <button type="button" className="primary-button" onClick={() => setStep(value => Math.min(steps.length-1,value+1))}>Continue</button> : <button type="button" className="primary-button" disabled={verified.length < 5}>Save verified setup</button>}
-        </div>
-      </section>
+      <AccountHealth />
+      <div className="dashboard-grid">
+        <section className="panel approvals">
+          <PanelHead title="Needs your approval" badge="5" action="Approve safe" />
+          <ApprovalItem title="Reply to Mrs. Rao" meta="Quote · High value" />
+          <ApprovalItem title="Visit reminder" meta="4 visits tomorrow" />
+          <ApprovalItem title="Payment chase" meta="2 overdue accounts" />
+          <button className="text-button">Review all approvals →</button>
+        </section>
+        <section className="panel visits">
+          <PanelHead title="Today's visits" badge="12" action="View schedule" />
+          <Visit time="09:00" nurse="Priya" patient="Mr. Kumar" status="checked" />
+          <Visit time="11:00" nurse="Anil" patient="Mrs. Devi" status="late" />
+          <Visit time="14:00" nurse="Unassigned" patient="New case" status="match" />
+        </section>
+        <section className="panel alerts">
+          <PanelHead title="Alerts" />
+          <Alert tone="red" title="3 enquiries unanswered" detail="Older than 2 hours" />
+          <Alert tone="amber" title="Complaint: late nurse" detail="Second occurrence" />
+          <Alert tone="amber" title="Wallet may not cover campaign" detail="₹9 remaining" />
+        </section>
+        <section className="panel week">
+          <PanelHead title="This week" action="View insights" />
+          <div className="funnel"><span>Enquiries <strong>18</strong></span><b>→</b><span>Assessments <strong>7</strong></span><b>→</b><span>Signed <strong>3</strong></span></div>
+          <div className="week-metrics"><div><strong>₹1.2L</strong><span>Collected</span></div><div><strong>₹38k</strong><span>Overdue</span></div><div><strong>6 min</strong><span>Avg. first reply</span></div></div>
+        </section>
+      </div>
     </div>
   );
 }
 
-function Overview() {
-  const [selected, setSelected] = React.useState(10);
-  const [filter, setFilter] = React.useState("All stages");
-  const visible = stages.map((s, i) => ({ name:s[0], detail:s[1], color:s[2], id:i+1 }))
-    .filter(s => filter === "All stages" || (filter === "Automation" ? [2,3,7,11,14,15,16].includes(s.id) : s.id === 16));
-  const active = stages[selected];
-
-  return (
-    <div className="content">
-      <section className="welcome">
-        <div><h2>Operations overview</h2><p>Monitor the AskEva home-care lifecycle.</p></div>
-        <span style={{color:"#687083",fontSize:13}}>Updated just now</span>
-      </section>
-      <section className="kpis">
-        <Kpi label="Active nurses" value="248" trend="+12 this month" />
-        <Kpi label="Open cases" value="36" trend="8 urgent" />
-        <Kpi label="WhatsApp leads" value="184" trend="+18 today" />
-        <Kpi label="Assigned this week" value="42" trend="91% fulfilment" />
-      </section>
-      <section className="panel">
-        <div className="panel-head">
-          <h3>AskEva lifecycle</h3>
-          <div className="tabs">
-            {["All stages","Automation","Sidecars"].map(t => <button key={t} onClick={() => setFilter(t)} className={"tab "+(filter===t?"active":"")}>{t}</button>)}
-          </div>
-        </div>
-        <div className="flow">
-          {visible.map(s => (
-            <article key={s.id} onClick={() => setSelected(s.id-1)} className={"stage "+(selected===s.id-1?"selected":"")+(s.id===16?" optional":"")} style={{"--stage":s.color}}>
-              <div className="stage-number">{String(s.id).padStart(2,"0")}</div>
-              <h4>{s.name}</h4><p>{s.detail}</p>
-            </article>
-          ))}
-        </div>
-      </section>
-      <section className="lower">
-        <div className="panel">
-          <div className="panel-head"><h3>Recent activity</h3><button className="tab">View all</button></div>
-          <div className="table-wrap"><table><thead><tr><th>Contact</th><th>Stage</th><th>Owner</th><th>Status</th></tr></thead>
-            <tbody>
-              <tr><td>Anita Sharma</td><td>Nurse intake</td><td>Priya M.</td><td><span className="pill">Verified</span></td></tr>
-              <tr><td>R. Krishnan</td><td>Customer intake</td><td>Support</td><td><span className="pill">Matching</span></td></tr>
-              <tr><td>Meera Joshi</td><td>Tag checklist</td><td>Priya M.</td><td><span className="pill">Review</span></td></tr>
-              <tr><td>Fatima Khan</td><td>Shift assigned</td><td>Operations</td><td><span className="pill">Confirmed</span></td></tr>
-            </tbody>
-          </table></div>
-        </div>
-        <aside className="panel detail">
-          <div className="stage-number" style={{"--stage":active[2]}}>{String(selected+1).padStart(2,"0")}</div>
-          <h3>{active[0]}</h3>
-          <p>{active[1]}</p>
-          <div className="detail-meta">
-            <div><span>System</span><br />AskEva + Home Care sidecar</div>
-            <div><span>Execution</span><br />{selected === 15 ? "Optional external service" : "Primary lifecycle flow"}</div>
-          </div>
-        </aside>
-      </section>
-    </div>
-  );
+function PanelHead({title,badge,action}) {
+  return <div className="panel-head"><h2>{title}{badge && <span className="count">{badge}</span>}</h2>{action && <button className="text-button">{action}</button>}</div>;
 }
+function ApprovalItem({title,meta}) { return <div className="approval-item"><div><strong>{title}</strong><span>{meta}</span></div><div className="row-actions"><button className="approve">Approve</button><button>Review</button></div></div>; }
+function Visit({time,nurse,patient,status}) { return <div className="visit"><time>{time}</time><div><strong>{nurse}</strong><span>→ {patient}</span></div><b className={"visit-status "+status}>{status === "checked" ? "✓ checked":status === "late"?"⚠ late":"✦ match"}</b></div>; }
+function Alert({tone,title,detail}) { return <div className="alert"><i className={tone}></i><div><strong>{title}</strong><span>{detail}</span></div></div>; }
 
-function DataView({ view }) {
-  const [query, setQuery] = React.useState("");
-  const [liveMessages, setLiveMessages] = React.useState([]);
-  const data = viewData[view];
+function Inbox() {
+  const [messages,setMessages]=React.useState([]);
+  const [selected,setSelected]=React.useState(null);
   React.useEffect(() => {
-    if (view !== "WhatsApp Inbox") return;
-    let active = true;
-    const read = url => fetch(url)
-      .then(response => response.ok ? response.json() : Promise.reject(new Error(url)))
-      .then(payload => payload.messages || []);
-    const load = () => Promise.all([read("/api/askeva/messages"), read("/api/whatsapp/messages")])
-      .then(lists => {
-        if (active) setLiveMessages(lists.flat().sort((a, b) => b.received_at.localeCompare(a.received_at)));
-      })
-      .catch(() => {});
-    load();
-    const timer = setInterval(load, 5000);
-    return () => { active = false; clearInterval(timer); };
-  }, [view]);
-
-  const rows = view === "WhatsApp Inbox"
-    ? liveMessages.map(message => [
-        message.name || message.phone || "Unknown",
-        message.text || `[${message.message_type || "message"}]`,
-        message.direction,
-        message.status,
-        new Date(message.received_at.replace(" ", "T") + "Z").toLocaleString()
-      ])
-    : data.rows;
-  const columns = view === "WhatsApp Inbox"
-    ? ["Contact", "Message", "Direction", "Status", "Updated"]
-    : data.columns;
-  const filteredRows = rows.filter(row => row.join(" ").toLowerCase().includes(query.toLowerCase()));
-
+    let active=true;
+    const load=()=>fetch("/api/askeva/messages").then(r=>r.ok?r.json():{messages:[]}).then(p=>{if(active)setMessages(p.messages||[])}).catch(()=>{});
+    load(); const timer=setInterval(load,5000); return()=>{active=false;clearInterval(timer)};
+  },[]);
+  const chats = messages.length ? messages : [
+    {provider_id:"demo1",name:"Mrs. Rao",phone:"+91 98…",text:"Night nurse for my father?",received_at:"Just now",direction:"inbound"},
+    {provider_id:"demo2",name:"Mr. Iyer",phone:"+91 99…",text:"Need post-op care",received_at:"18 min",direction:"inbound"}
+  ];
+  const current=selected || chats[0];
   return (
-    <div className="content">
-      <section className="section-heading">
-        <div><h2>{data.title}</h2><p>{data.description}</p></div>
-        <label className="search-field">
-          <span className="sr-only">Search {view}</span>
-          <input value={query} onChange={event => setQuery(event.target.value)} placeholder={`Search ${view.toLowerCase()}...`} />
-        </label>
+    <div className="inbox-layout">
+      <aside className="chat-list">
+        <div className="list-head"><h2>Chats</h2><button>＋</button></div>
+        <div className="filters"><button className="active">All</button><button>Urgent</button><button>New</button></div>
+        {chats.map(chat=><button key={chat.provider_id} className={"chat-row "+(current.provider_id===chat.provider_id?"active":"")} onClick={()=>setSelected(chat)}>
+          <span className="chat-avatar">{(chat.name||chat.phone||"?").charAt(0)}</span>
+          <span><strong>{chat.name||chat.phone||"Unknown"}</strong><small>{chat.text||"[message]"}</small></span>
+          <time>{chat.received_at||"now"}</time>
+        </button>)}
+      </aside>
+      <section className="conversation">
+        <header><div><h2>{current.name||current.phone||"Unknown contact"}</h2><p>{current.phone||""}</p></div><button>•••</button></header>
+        <div className="ai-summary"><strong>AI summary</strong><p>{current.text ? "Care enquiry received: "+current.text : "No live AskEva message received yet."}</p><span>Intent: Booking</span><span>Mood: Anxious</span></div>
+        <div className="messages"><div className="bubble inbound">{current.text||"Waiting for AskEva webhook messages."}</div></div>
+        <div className="suggested"><div><strong>Suggested reply</strong><small>Approval required</small></div><p>Thank you for contacting us. Could you share the patient’s location and preferred start date?</p><div><button className="primary">Approve & send</button><button>Edit</button><button>Reject</button></div></div>
       </section>
-      <section className="panel data-panel">
-        <div className="table-wrap">
-          <table>
-            <thead><tr>{columns.map(column => <th key={column}>{column}</th>)}</tr></thead>
-            <tbody>
-              {filteredRows.map((row, rowIndex) => (
-                <tr key={rowIndex}>{row.map((cell, cellIndex) => <td key={cellIndex}>{cellIndex === columns.length - 1 ? <span className="pill">{cell}</span> : cell}</td>)}</tr>
-              ))}
-              {filteredRows.length === 0 && <tr><td className="empty-row" colSpan={columns.length}>{view === "WhatsApp Inbox" ? "No live WhatsApp messages received yet." : "No matching records."}</td></tr>}
-            </tbody>
-          </table>
-        </div>
-      </section>
+      <aside className="linked">
+        <h2>Linked case</h2><div className="case-card"><strong>{current.name||"Unknown family"}</strong><p>Care need from conversation</p><dl><dt>Stage</dt><dd>Needs assessment</dd><dt>24h window</dt><dd>19h left</dd></dl></div>
+        <button className="primary wide">Create visit</button><button className="wide">Open case</button>
+      </aside>
     </div>
   );
 }
 
-function Kpi({label,value,trend}) {
-  return <div className="kpi"><div className="kpi-label">{label}</div><div className="kpi-row"><strong className="kpi-value">{value}</strong><span className="trend">{trend}</span></div></div>;
+function EnquiryPipeline() {
+  return <div className="content"><section className="page-heading"><div><h2>Enquiries</h2><p>From first AskEva message to signed care.</p></div><button className="primary">New enquiry</button></section><div className="pipeline">{enquiries.map(col=><section key={col.stage} className="pipeline-column"><header><h3>{col.stage}</h3><span>{col.count}</span></header>{col.names.map((n,i)=><article key={i}><strong>{n}</strong><p>{i%2?"Follow-up due":"Needs coordinator review"}</p></article>)}</section>)}</div></div>;
+}
+
+function SimplePage({title,description}) {
+  return <div className="content"><section className="page-heading"><div><h2>{title}</h2><p>{description}</p></div></section><section className="empty-state"><div>＋</div><h3>{title} workspace</h3><p>This screen is ready for CareFlow operational records. No live source is connected for this module yet.</p></section></div>;
+}
+
+function Insights() {
+  return <div className="content"><section className="page-heading"><div><h2>Insights</h2><p>Ask CareFlow questions across chats, cases, visits and payments.</p></div></section><section className="ask-panel"><h3>Ask CareFlow</h3><div><input placeholder="What changed in demand this week?" /><button className="primary">Ask</button></div><p>AskEva and CareFlow source data must be connected before answers are reliable.</p></section></div>;
+}
+
+function Agent() {
+  const actions=[["Triage: Mrs. Rao","Draft reply","Awaiting approval"],["Follow-up: Mr. Iyer","Draft reminder","Awaiting approval"],["Issue: nurse late","Open priority issue","Internal"]];
+  return <div className="content"><section className="page-heading"><div><h2>Agent</h2><p>Proposed actions, approval rules and audit activity.</p></div></section><section className="panel"><PanelHead title="Action queue" /><table className="agent-table"><tbody>{actions.map((a,i)=><tr key={i}><td>{a[0]}</td><td>{a[1]}</td><td><span className="status-chip">{a[2]}</span></td><td><button>Review</button></td></tr>)}</tbody></table></section></div>;
+}
+
+function AskEvaSettings() {
+  const [status,setStatus]=React.useState(null);
+  React.useEffect(()=>{fetch("/api/askeva/status").then(r=>r.json()).then(setStatus).catch(()=>setStatus(null))},[]);
+  return <div className="content"><section className="page-heading"><div><h2>Settings → WhatsApp (AskEva)</h2><p>Connection, webhook health and template mapping.</p></div></section>
+    <div className="settings-grid"><section className="panel settings-card"><h3>AskEva connection</h3><dl><dt>Status</dt><dd>{status?.status || "Unknown"}</dd><dt>Provider</dt><dd>AskEva only</dd><dt>Webhook secret</dt><dd>{status?.webhook_secret_configured?"Configured":"Not configured"}</dd></dl></section>
+    <section className="panel settings-card"><h3>Webhook health</h3><dl><dt>Messages endpoint</dt><dd>/api/askeva/webhook</dd><dt>Last event</dt><dd>Check AskEva test delivery</dd><dt>Replay</dt><dd><button disabled>Replay raw events</button></dd></dl></section>
+    <section className="panel settings-card wide"><h3>AskEva setup</h3><ol><li>Use one permanent HTTPS public URL.</li><li>Configure webhook message and report endpoints with AskEva support.</li><li>Store the API token only in environment configuration.</li><li>Capture real payload samples before building the normaliser.</li></ol></section></div></div>;
 }
 
 ReactDOM.createRoot(document.getElementById("root")).render(<App />);

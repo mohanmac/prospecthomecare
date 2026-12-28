@@ -40,6 +40,7 @@ ASKEVA_SEND_URL = os.getenv(
 ASKEVA_WEBHOOK_SECRET = os.getenv("ASKEVA_WEBHOOK_SECRET", "")
 ASKEVA_AUTH_HEADER = os.getenv("ASKEVA_AUTH_HEADER", "Authorization")
 ASKEVA_AUTH_PREFIX = os.getenv("ASKEVA_AUTH_PREFIX", "Bearer")
+ASKEVA_WEBHOOK_URL = os.getenv("ASKEVA_WEBHOOK_URL", "")
 ASKEVA_CONTACTS_URL = os.getenv("ASKEVA_CONTACTS_URL", "")
 ASKEVA_CONVERSATIONS_URL = os.getenv("ASKEVA_CONVERSATIONS_URL", "")
 ASKEVA_MESSAGES_URL = os.getenv("ASKEVA_MESSAGES_URL", "")
@@ -48,6 +49,7 @@ ASKEVA_LEADS_URL = os.getenv("ASKEVA_LEADS_URL", "")
 DASHBOARD_USERNAME = os.getenv("DASHBOARD_USERNAME", "") or "admin"
 DASHBOARD_PASSWORD = os.getenv("DASHBOARD_PASSWORD", "")
 ASKEVA_WEBHOOK_PATH = "/api/askeva/webhook"
+ASKEVA_CAPTURE_PATH = "/webhooks/askeva"
 
 app = FastAPI(title="CareFlow")
 
@@ -65,7 +67,13 @@ def valid_login(header: str) -> bool:
 
 @app.middleware("http")
 async def require_login(request: Request, call_next):
-    if request.method == "POST" and request.url.path == ASKEVA_WEBHOOK_PATH:
+    if (
+        request.method == "POST"
+        and (
+            request.url.path == ASKEVA_WEBHOOK_PATH
+            or request.url.path.startswith(ASKEVA_CAPTURE_PATH + "/")
+        )
+    ):
         return await call_next(request)
     if not DASHBOARD_PASSWORD:
         return JSONResponse(
@@ -109,6 +117,16 @@ def init_db():
                 event_type TEXT,
                 payload TEXT NOT NULL,
                 received_at TEXT DEFAULT CURRENT_TIMESTAMP
+            );
+            CREATE TABLE IF NOT EXISTS askeva_events_raw (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                kind TEXT NOT NULL,
+                received_at TEXT DEFAULT CURRENT_TIMESTAMP,
+                headers TEXT,
+                body_json TEXT,
+                signature_ok INTEGER,
+                processed_at TEXT,
+                error TEXT
             );
             CREATE UNIQUE INDEX IF NOT EXISTS idx_askeva_event_provider_id
                 ON askeva_events(provider_event_id)
@@ -235,7 +253,9 @@ def save_message(sid, direction, phone="", name="", body="", status="received", 
 
 def askeva_configured():
     return bool(
-        ASKEVA_API_BASE_URL
+        ASKEVA_WEBHOOK_SECRET
+        or ASKEVA_WEBHOOK_URL
+        or ASKEVA_API_BASE_URL
         or ASKEVA_CONTACTS_URL
         or ASKEVA_CONVERSATIONS_URL
         or ASKEVA_MESSAGES_URL
@@ -352,13 +372,19 @@ def askeva_status():
         "provider": "AskEva",
         "configured": askeva_configured(),
         "webhook": "/api/askeva/webhook",
+        "webhook_url": ASKEVA_WEBHOOK_URL or None,
+        "webhook_secret_configured": bool(ASKEVA_WEBHOOK_SECRET),
         "send_api_documented": True,
         "send_api_configured": bool(ASKEVA_API_TOKEN),
         "send_url": ASKEVA_SEND_URL,
         "message": (
-            "AskEva template send API is configured."
-            if ASKEVA_API_TOKEN
-            else "AskEva send documentation is available, but ASKEVA_API_TOKEN is not configured."
+            "AskEva webhook is configured."
+            if ASKEVA_WEBHOOK_SECRET
+            else (
+                "AskEva template send API is configured."
+                if ASKEVA_API_TOKEN
+                else "AskEva send documentation is available, but ASKEVA_API_TOKEN is not configured."
+            )
         ),
     }
 
@@ -427,6 +453,44 @@ async def askeva_webhook(request: Request):
     if not isinstance(payload, dict):
         raise HTTPException(status_code=400, detail="AskEva webhook must be a JSON object")
     store_askeva_event(payload, raw_body)
+    return {"received": True}
+
+
+def capture_askeva_event(request: Request, kind: str, raw_body: bytes):
+    sensitive_headers = {"authorization", "cookie", "x-webhook-token"}
+    headers = {
+        key: ("<redacted>" if key.lower() in sensitive_headers else value)
+        for key, value in request.headers.items()
+    }
+    with sqlite3.connect(DB_PATH) as connection:
+        connection.execute(
+            """
+            INSERT INTO askeva_events_raw
+            (kind, headers, body_json, signature_ok)
+            VALUES (?, ?, ?, 1)
+            """,
+            (kind, json.dumps(headers), raw_body.decode("utf-8", errors="replace")),
+        )
+
+
+def validate_capture_secret(path_secret: str):
+    if not ASKEVA_WEBHOOK_SECRET:
+        raise HTTPException(status_code=503, detail="ASKEVA_WEBHOOK_SECRET is not configured")
+    if not hmac.compare_digest(path_secret.encode(), ASKEVA_WEBHOOK_SECRET.encode()):
+        raise HTTPException(status_code=401, detail="Invalid webhook secret")
+
+
+@app.post("/webhooks/askeva/messages/{path_secret}")
+async def capture_askeva_messages(request: Request, path_secret: str):
+    validate_capture_secret(path_secret)
+    capture_askeva_event(request, "message", await request.body())
+    return {"received": True}
+
+
+@app.post("/webhooks/askeva/reports/{path_secret}")
+async def capture_askeva_reports(request: Request, path_secret: str):
+    validate_capture_secret(path_secret)
+    capture_askeva_event(request, "report", await request.body())
     return {"received": True}
 
 
