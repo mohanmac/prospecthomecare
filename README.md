@@ -29,14 +29,37 @@ uvicorn server:app --reload
 Set `DASHBOARD_PASSWORD` in `.env` first, then open http://localhost:8000 and sign in (user `admin`).
 Providers without credentials report "not configured". On Windows, activate with `.venv\\Scripts\\Activate.ps1` and use `Copy-Item`.
 
-## Run with Docker
+## Run with Docker (local development)
+
+Create `.env` as above, then:
 
 ```bash
 docker compose up --build
 ```
 
-This also starts PostgreSQL, which the running app does not use yet: `server.py` stores data in
-`careflow.db` (SQLite). Inside Docker that file is lost when the container is recreated.
+The app is at http://localhost:8000 and reloads when you edit the code. Data is saved in
+`careflow.db` in the project folder. Stop any locally run `uvicorn` first so that only one
+server writes to it.
+
+To receive AskEva webhooks, start the Cloudflare tunnel too. This makes the app reachable from
+the internet, behind its password:
+
+```bash
+docker compose --profile tunnel up --build -d
+```
+
+```bash
+docker compose logs tunnel | grep trycloudflare.com
+```
+
+Put that address plus `/api/askeva/webhook` in AskEva. It changes whenever the tunnel is
+restarted. Stop everything with:
+
+```bash
+docker compose --profile tunnel down
+```
+
+PostgreSQL also starts, but the app does not use it yet. This setup is not meant for production.
 
 ## Checks
 
